@@ -1,0 +1,219 @@
+/**
+ * APLIKASI MEDIA PEMBELAJARAN INTERAKTIF SENI RUPA KELAS 4 SD
+ * Judul: ASIK BERKOLASE DENGAN BAHAN ALAMI
+ * Backend: Google Apps Script (Spreadsheet + Google Docs Generator)
+ */
+
+// KONFIGURASI: Isi dengan ID Spreadsheet Anda (jika kosong, skrip akan membuatnya otomatis saat dijalankan pertama kali)
+const SPREADSHEET_ID = ""; 
+const SHEET_NAME = "Data_Nilai_Siswa";
+
+/**
+ * Menampilkan halaman utama Web App
+ */
+function doGet(e) {
+  return HtmlService.createTemplateFromFile('Index')
+    .evaluate()
+    .setTitle('Asik Berkolase dengan Bahan Alami - Seni Rupa Kelas 4 SD')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no');
+}
+
+/**
+ * Helper untuk menyertakan file CSS atau JS terpisah ke dalam Index.html
+ */
+function include(filename) {
+  return HtmlService.createHtmlOutputFromFile(filename).getContent();
+}
+
+/**
+ * Mendapatkan atau membuat Spreadsheet Database secara otomatis
+ */
+function getOrCreateDatabase() {
+  let ss;
+  const props = PropertiesService.getScriptProperties();
+  let savedId = SPREADSHEET_ID || props.getProperty('DB_SHEET_ID');
+
+  if (savedId) {
+    try {
+      ss = SpreadsheetApp.openById(savedId);
+    } catch (err) {
+      ss = null;
+    }
+  }
+
+  if (!ss) {
+    ss = SpreadsheetApp.create("Database_Evaluasi_Kolase_Kelas4SD");
+    props.setProperty('DB_SHEET_ID', ss.getId());
+  }
+
+  let sheet = ss.getSheetByName(SHEET_NAME);
+  if (!sheet) {
+    sheet = ss.getActiveSheet();
+    sheet.setName(SHEET_NAME);
+    const headers = [
+      "ID_Laporan", "Waktu_Kirim", "Nama_Siswa", "Kelas", 
+      "Skor_Kuis", "Jawaban_Benar", "Detail_Jawaban", 
+      "Refleksi_Perasaan", "Refleksi_Pelajaran", "Status_Praktik", "Link_Dokumen_Laporan"
+    ];
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers])
+      .setFontWeight("bold")
+      .setBackground("#10B981")
+      .setFontColor("#FFFFFF");
+    sheet.setFrozenRows(1);
+  }
+  return { ss: ss, sheet: sheet };
+}
+
+/**
+ * Menyimpan hasil kuis, refleksi, dan status praktik siswa ke Google Spreadsheet
+ */
+function simpanHasilBelajar(payload) {
+  try {
+    const { ss, sheet } = getOrCreateDatabase();
+    const idLaporan = "KOL-" + Utilities.formatDate(new Date(), "Asia/Jakarta", "yyyyMMdd-HHmmss");
+    const waktu = Utilities.formatDate(new Date(), "Asia/Jakarta", "dd/MM/yyyy HH:mm:ss");
+
+    const rowData = [
+      idLaporan,
+      waktu,
+      payload.nama || "Tanpa Nama",
+      payload.kelas || "-",
+      payload.skor || 0,
+      payload.benar + " / 10",
+      payload.detailJawaban || "-",
+      payload.refleksiPerasaan || "-",
+      payload.refleksiPelajaran || "-",
+      payload.statusPraktik || "Belum dilaporkan",
+      "" // Kolom link Google Docs (diisi jika laporan dicetak)
+    ];
+
+    sheet.appendRow(rowData);
+    const lastRow = sheet.getLastRow();
+
+    return {
+      status: "success",
+      message: "Data berhasil disimpan ke Google Spreadsheet!",
+      idLaporan: idLaporan,
+      rowNumber: lastRow,
+      sheetUrl: ss.getUrl()
+    };
+  } catch (error) {
+    return {
+      status: "error",
+      message: "Gagal menyimpan data: " + error.toString()
+    };
+  }
+}
+
+/**
+ * Membuat Laporan Hasil Belajar Siswa dalam format Google Docs
+ */
+function buatLaporanGoogleDocs(payload) {
+  try {
+    const docTitle = "Laporan Evaluasi Kolase - " + (payload.nama || "Siswa") + " (" + (payload.kelas || "4 SD") + ")";
+    const doc = DocumentApp.create(docTitle);
+    const body = doc.getBody();
+
+    // Styling Margin
+    body.setMarginTop(50);
+    body.setMarginBottom(50);
+    body.setMarginLeft(60);
+    body.setMarginRight(60);
+
+    // Header Laporan
+    const header = body.appendParagraph("LAPORAN HASIL PEMBELAJARAN SENI RUPA");
+    header.setHeading(DocumentApp.ParagraphHeading.HEADING1);
+    header.setAlignment(DocumentApp.HorizontalAlignment.CENTER);
+    header.editAsText().setForegroundColor("#047857");
+
+    const subHeader = body.appendParagraph("Materi: Asik Berkolase dengan Bahan Alami (Kelas 4 SD - Kurikulum Merdeka)");
+    subHeader.setAlignment(DocumentApp.HorizontalAlignment.CENTER);
+    subHeader.editAsText().setItalic(true).setFontSize(11);
+
+    body.appendHorizontalRule();
+
+    // Tabel Identitas Siswa
+    const infoTable = body.appendTable([
+      ["Nama Peserta Didik", ": " + (payload.nama || "-")],
+      ["Kelas", ": " + (payload.kelas || "-")],
+      ["Tanggal Pengerjaan", ": " + Utilities.formatDate(new Date(), "Asia/Jakarta", "dd MMMM yyyy, HH:mm") + " WIB"],
+      ["Nilai Kuis Interaktif", ": " + payload.skor + " / 100 (" + (payload.skor >= 75 ? "Tuntas / Sangat Baik" : "Perlu Pendampingan") + ")"]
+    ]);
+    infoTable.setBorderWidth(0);
+
+    body.appendParagraph("\n1. RINGKASAN EVALUASI PENGETAHUAN (KUIS)").setHeading(DocumentApp.ParagraphHeading.HEADING2);
+    body.appendParagraph("Jumlah Jawaban Benar: " + payload.benar + " dari 10 soal.");
+    body.appendParagraph("Catatan Detail Jawaban:\n" + (payload.detailJawaban || "Tidak ada catatan."));
+
+    body.appendParagraph("\n2. REFLEKSI DIRI PESERTA DIDIK").setHeading(DocumentApp.ParagraphHeading.HEADING2);
+    body.appendParagraph("• Perasaan saat belajar kolase: " + (payload.refleksiPerasaan || "-"));
+    body.appendParagraph("• Hal baru yang dipelajari: " + (payload.refleksiPelajaran || "-"));
+
+    body.appendParagraph("\n3. LAPORAN TUGAS PRAKTIK KARYA KOLASE").setHeading(DocumentApp.ParagraphHeading.HEADING2);
+    body.appendParagraph("• Tema/Pola yang dipilih: " + (payload.temaPraktik || "-"));
+    body.appendParagraph("• Bahan alami yang digunakan: " + (payload.bahanPraktik || "-"));
+    body.appendParagraph("• Status penyelesaian karya: " + (payload.statusPraktik || "-"));
+
+    body.appendParagraph("\n\nMengetahui,\nGuru Mata Pelajaran Seni Rupa\n\n\n( ................................................. )")
+      .setAlignment(DocumentApp.HorizontalAlignment.RIGHT);
+
+    doc.saveAndClose();
+    const docUrl = doc.getUrl();
+
+    // Simpan tautan Google Docs ke baris terakhir di Spreadsheet jika ada
+    if (payload.rowNumber) {
+      const { sheet } = getOrCreateDatabase();
+      sheet.getRange(payload.rowNumber, 11).setValue(docUrl);
+    }
+
+    return {
+      status: "success",
+      docUrl: docUrl,
+      title: docTitle
+    };
+  } catch (error) {
+    return {
+      status: "error",
+      message: "Gagal membuat Google Docs: " + error.toString()
+    };
+  }
+}
+
+/**
+ * Mengambil seluruh data hasil belajar dari Spreadsheet untuk halaman Dashboard Guru
+ */
+function ambilDataUntukGuru() {
+  try {
+    const { ss, sheet } = getOrCreateDatabase();
+    const lastRow = sheet.getLastRow();
+    if (lastRow <= 1) {
+      return { status: "success", data: [], sheetUrl: ss.getUrl() };
+    }
+
+    const values = sheet.getRange(2, 1, lastRow - 1, 11).getValues();
+    const formattedData = values.map(row => ({
+      id: row[0],
+      waktu: row[1],
+      nama: row[2],
+      kelas: row[3],
+      skor: row[4],
+      benar: row[5],
+      refleksiPerasaan: row[7],
+      refleksiPelajaran: row[8],
+      statusPraktik: row[9],
+      docUrl: row[10]
+    })).reverse(); // Terbaru di atas
+
+    return {
+      status: "success",
+      data: formattedData,
+      sheetUrl: ss.getUrl()
+    };
+  } catch (error) {
+    return {
+      status: "error",
+      message: error.toString()
+    };
+  }
+}
